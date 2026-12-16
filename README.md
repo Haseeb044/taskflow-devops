@@ -362,7 +362,7 @@ Jobs on every push/PR:
 
 1. **Backend lint & unit tests** — `npm ci`, ESLint, Vitest + Supertest against a PostgreSQL service container, coverage artifact.
 2. **Frontend lint, tests & build** — `npm ci`, ESLint, Vitest + Testing Library, coverage, Vite build.
-3. **SonarCloud scan & quality gate** — downloads both coverage reports, runs the official scanner action, waits for the Quality Gate (fails the pipeline on error).
+3. **SonarCloud scan & quality gate** — downloads both coverage reports, runs the official scanner action, and on `main` waits for the Quality Gate (fails the pipeline on error). SonarCloud's free plan only exposes quality-gate data for the main branch, so feature branches (`dev`, PRs) run the scan without the gate check.
 4. **Trivy IaC & secret scan** — Terraform/Kubernetes/monitoring config scans (with `.trivyignore.yaml`) and repository secret scan.
 5. **Build, scan & push image** (matrix backend/frontend) — Buildx build, Trivy image scan (`--exit-code 1 --ignore-unfixed`, severity CRITICAL,HIGH), then on `main` only: tag `docker.io/<DOCKERHUB_USERNAME>/taskflow-<service>:<git-sha>` and push.
 6. **Deploy to EC2 minikube** (main only) — pins the EC2 host key, SSHes with the deployment key, runs `kubectl set image` for backend/frontend, waits for both rollouts, checks `/api/health` locally on EC2 and from the runner.

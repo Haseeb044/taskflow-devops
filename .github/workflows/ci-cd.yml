@@ -149,7 +149,11 @@ jobs:
         with:
           projectBaseDir: .
 
-      - name: Wait for SonarCloud quality gate
+      # SonarCloud's free plan only exposes quality-gate data for the main branch
+      # ("Organization is not allowed to access data from non main branches").
+      # The scan runs on every branch; the gate blocks deployment on main.
+      - name: Wait for SonarCloud quality gate (main only)
+        if: github.ref == 'refs/heads/main'
         timeout-minutes: 10
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
