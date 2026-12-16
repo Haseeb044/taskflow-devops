@@ -174,13 +174,13 @@ jobs:
           trivy --version
 
       - name: Scan Terraform
-        run: trivy config --exit-code 1 --severity CRITICAL,HIGH --ignorefile .trivyignore.yaml --no-progress terraform
+        run: trivy config --exit-code 1 --severity CRITICAL,HIGH --ignorefile .trivyignore.yaml terraform
 
       - name: Scan Kubernetes manifests
-        run: trivy config --exit-code 1 --severity CRITICAL,HIGH --ignorefile .trivyignore.yaml --no-progress k8s
+        run: trivy config --exit-code 1 --severity CRITICAL,HIGH --ignorefile .trivyignore.yaml k8s
 
       - name: Scan monitoring manifests
-        run: trivy config --exit-code 1 --severity CRITICAL,HIGH --ignorefile .trivyignore.yaml --no-progress monitoring
+        run: trivy config --exit-code 1 --severity CRITICAL,HIGH --ignorefile .trivyignore.yaml monitoring
 
       - name: Scan repository for secrets
         run: trivy fs --scanners secret --exit-code 1 --no-progress --skip-dirs .git --skip-dirs '**/node_modules' .
@@ -189,7 +189,7 @@ jobs:
   # 5. Build images, scan them with Trivy, then push immutable SHA tags on main.
   # -------------------------------------------------------------------------
   docker:
-    name: Build, scan & push (${{ matrix.service }})
+    name: Build, scan & push image
     needs: [backend, frontend, sonarcloud, trivy-config]
     runs-on: ubuntu-24.04
     strategy:
