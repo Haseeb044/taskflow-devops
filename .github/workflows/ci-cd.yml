@@ -149,12 +149,50 @@ jobs:
         with:
           projectBaseDir: .
 
-      - name: SonarCloud quality gate
-        uses: SonarSource/sonarqube-quality-gate-action@v1.2.1
+      - name: Wait for SonarCloud quality gate
         timeout-minutes: 10
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: https://sonarcloud.io
+        run: |
+          set -euo pipefail
+          # Trim accidental whitespace/newlines without ever printing the token.
+          TOKEN="$(printf '%s' "$SONAR_TOKEN" | tr -d '[:space:]')"
+          TASK_URL="$(sed -n 's/^ceTaskUrl=//p' .scannerwork/report-task.txt)"
+          if [ -z "$TASK_URL" ]; then
+            echo "report-task.txt does not contain ceTaskUrl"
+            exit 1
+          fi
+          sonar_get() {
+            printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -fsS -K - "$1"
+          }
+          STATUS=""
+          for _ in $(seq 1 60); do
+            RESPONSE="$(sonar_get "$TASK_URL")"
+            STATUS="$(printf '%s' "$RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("task",{}).get("status",""))')"
+            case "$STATUS" in
+              SUCCESS) break ;;
+              FAILED|CANCELED)
+                echo "SonarCloud analysis task ended with status: $STATUS"
+                printf '%s' "$RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("task",{}).get("errorMessage",""))'
+                exit 1
+                ;;
+            esac
+            sleep 5
+          done
+          if [ "$STATUS" != "SUCCESS" ]; then
+            echo "Timed out waiting for the SonarCloud analysis task (last status: $STATUS)"
+            exit 1
+          fi
+          ANALYSIS_ID="$(printf '%s' "$RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["task"]["analysisId"])')"
+          GATE="$(sonar_get "https://sonarcloud.io/api/qualitygates/project_status?analysisId=${ANALYSIS_ID}")"
+          printf '%s' "$GATE" | python3 -c '
+          import json, sys
+          status = json.load(sys.stdin)["projectStatus"]
+          print("Quality Gate status:", status["status"])
+          for c in status.get("conditions", []):
+              print("  {}: {} actual={} threshold={}".format(c.get("metricKey"), c.get("status"), c.get("actualValue"), c.get("errorThreshold")))
+          sys.exit(0 if status["status"] == "OK" else 1)
+          '
 
   # -------------------------------------------------------------------------
   # 4. Trivy IaC misconfiguration scan and secret scan.
