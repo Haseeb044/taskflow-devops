@@ -14,6 +14,11 @@ and npm audit (production dependencies only).
 | Coverage on new code | **100%** |
 | Duplicated lines on new code | **0.0%** |
 
+Notes:
+
+- The initial scan created SonarCloud's main branch as `master`; the non-main `main` branch was removed and the main branch was renamed to `main` so the CI quality-gate check (main branch only, free plan) works.
+- On the SonarCloud free plan, the quality gate is enforced in CI on `main` only; `dev`/PR runs perform the scan without gate enforcement.
+
 Findings fixed:
 
 - `javascript:S8786` (MAJOR, two occurrences in `RegisterPage.jsx` and `LoginPage.jsx`):

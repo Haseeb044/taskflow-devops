@@ -452,6 +452,7 @@ No TLS/custom domain; public SSH is required for GitHub-hosted CI runners (compe
 - **Trivy `--no-progress` rejected for `config`:** only image/fs scans accept it; config scans omit it.
 - **Trivy ignore file didn't match Terraform findings:** scan targets are relative to the scanned directory, so `.trivyignore.yaml` lists both `main.tf` and `terraform/main.tf`.
 - **Ansible ignored `ansible.cfg`:** the repo is on a world-writable `/mnt/e` mount; export `ANSIBLE_CONFIG="$PWD/ansible.cfg"` before running Ansible.
+- **SonarCloud gate returned 403 "not allowed to access data from non main branches":** the first scanner run created the SonarCloud main branch as `master`, so the GitHub `main` branch was treated as a short-lived branch (SonarCloud free plan only exposes quality-gate data for the main branch). Fix: delete the non-main `main` branch and rename `master` to `main` via `POST /api/project_branches/delete` (`project=taskflow-devops&branch=main`) and `POST /api/project_branches/rename` (`project=taskflow-devops&name=main`). Also set the scanner's SCM branch on first creation so the main branch is named `main` from the start.
 - **WSL disk pressure:** Docker/minikube/Selenium caches filled the WSL VHDX; clean unused Docker data, shut down WSL, and run `wsl --manage Ubuntu --compact`.
 
 ## Teardown
