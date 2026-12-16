@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-config
+  labels:
+    app.kubernetes.io/part-of: taskflow
+    app.kubernetes.io/component: web
+data:
+  # Cluster DNS Service IP. The default minikube service CIDR (10.96.0.0/12)
+  # assigns 10.96.0.10 to kube-dns; adjust if your cluster differs
+  # (kubectl -n kube-system get svc kube-dns).
+  NGINX_RESOLVER: "10.96.0.10"
+  # Fully qualified: nginx's resolver does not apply pod DNS search domains.
+  BACKEND_HOST: backend.taskflow.svc.cluster.local
+  BACKEND_PORT: "5000"
