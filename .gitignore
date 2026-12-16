@@ -1,0 +1,101 @@
+# ---------------------------------------------------------------------------
+# Secrets and local environment files (never commit real values)
+# ---------------------------------------------------------------------------
+.secrets/
+.env
+.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+.ssh/
+
+# ---------------------------------------------------------------------------
+# Terraform
+# ---------------------------------------------------------------------------
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+terraform.tfvars
+*.tfvars
+*.tfvars.json
+!terraform.tfvars.example
+!**/terraform.tfvars.example
+!**/*.tfvars.example
+.terraform.lock.hcl.bak
+
+# ---------------------------------------------------------------------------
+# Ansible / vault / generated inventory
+# ---------------------------------------------------------------------------
+*.vault_pass
+*.vault_pass.*
+.vault_pass*
+ansible/.vault_pass*
+ansible/vault_pass*
+ansible/inventory/hosts.ini
+ansible/inventory/hosts.yml
+ansible/inventory/*.ini
+ansible/inventory/*.yml
+!ansible/inventory/.gitkeep
+*.retry
+ansible/roles/*/files/*.key
+ansible/roles/*/files/*.pem
+
+# ---------------------------------------------------------------------------
+# Node / frontend / backend
+# ---------------------------------------------------------------------------
+node_modules/
+dist/
+build/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.vite/
+.eslintcache
+
+# ---------------------------------------------------------------------------
+# Python / Selenium
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+selenium-tests/screenshots/
+selenium-tests/.pytest_cache/
+
+# ---------------------------------------------------------------------------
+# Local runtime, reports, editor and OS files
+# ---------------------------------------------------------------------------
+*.log
+*.pid
+.cache/
+tmp/
+reports/
+test-results/
+playwright-report/
+docs/screenshots/*.tmp
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
