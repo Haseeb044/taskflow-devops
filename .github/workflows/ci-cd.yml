@@ -258,7 +258,6 @@ jobs:
     runs-on: ubuntu-24.04
     environment:
       name: production
-      url: ${{ vars.APP_URL }}
     steps:
       - name: Configure SSH key and pinned host key
         env:

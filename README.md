@@ -379,7 +379,6 @@ Required GitHub configuration (set via `gh` from `.secrets/secrets.env`; never i
 | Secret | `EC2_USER` | `ubuntu` |
 | Secret | `EC2_SSH_PRIVATE_KEY` | Deployment private key (ed25519) |
 | Secret | `EC2_HOST_KEY` | Pinned EC2 ed25519 host key (`ssh-keyscan` line) |
-| Variable | `APP_URL` | Deployment environment URL in the Actions UI |
 
 Set them with:
 
@@ -387,8 +386,10 @@ Set them with:
 gh secret set SONAR_TOKEN --repo Haseeb044/taskflow-devops < token-file
 gh secret set EC2_SSH_PRIVATE_KEY --repo Haseeb044/taskflow-devops < ~/.ssh/taskflow-ec2-key
 gh secret set EC2_HOST_KEY --repo Haseeb044/taskflow-devops < ec2-host-key.txt
-gh variable set APP_URL --repo Haseeb044/taskflow-devops --body "http://<EC2_HOST>:30080"
 ```
+
+The deploy job uses the `production` GitHub Environment (no protection rules
+required) so deployments are grouped in the Actions UI.
 
 CI only rolls new image tags. Changes to Kubernetes manifests, ConfigMaps or Secrets are applied with Ansible (`ansible-playbook site.yml`). Rollback: `kubectl -n taskflow rollout undo deployment/backend` (or `frontend`) on EC2.
 
