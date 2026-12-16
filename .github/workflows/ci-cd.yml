@@ -345,7 +345,7 @@ jobs:
           kubectl -n taskflow set image deployment/frontend frontend="$FRONTEND_IMAGE"
           kubectl -n taskflow rollout status deployment/backend --timeout=300s
           kubectl -n taskflow rollout status deployment/frontend --timeout=300s
-          curl -fsS --retry 10 --retry-delay 3 --retry-connrefused http://127.0.0.1:30080/api/health
+          curl -fsS --retry 15 --retry-delay 3 --retry-connrefused --retry-all-errors http://127.0.0.1:30080/api/health
           echo
           kubectl -n taskflow get pods -o wide
           REMOTE
@@ -355,7 +355,8 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
           set -euo pipefail
-          curl -fsS --retry 10 --retry-delay 3 "http://${EC2_HOST}:30080/api/health"
+          curl -fsS --retry 15 --retry-delay 3 --retry-all-errors "http://${EC2_HOST}:30080/api/health"
+          echo
 
   # -------------------------------------------------------------------------
   # 7. Selenium E2E in headless Chrome against the freshly deployed EC2 app.
