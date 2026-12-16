@@ -1,0 +1,351 @@
+name: TaskFlow CI/CD
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege by default; jobs elevate only what they need.
+permissions:
+  contents: read
+
+# Never run two deployments to main concurrently; superseded dev/PR runs are cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  NODE_VERSION: "22.24.0"
+  PYTHON_VERSION: "3.13"
+  TRIVY_VERSION: "0.77.0"
+
+jobs:
+  # -------------------------------------------------------------------------
+  # 1. Install, lint and unit-test the backend against a real PostgreSQL.
+  # -------------------------------------------------------------------------
+  backend:
+    name: Backend lint & unit tests
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_USER: taskflow
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: taskflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U taskflow -d taskflow_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint backend
+        working-directory: backend
+        run: npm run lint
+
+      - name: Backend unit and API tests with coverage
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgres://taskflow:ci_test_password@127.0.0.1:5432/taskflow_test
+        run: npm run test:coverage
+
+      - name: Upload backend coverage
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: backend-coverage
+          path: backend/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  # -------------------------------------------------------------------------
+  # 2. Install, lint, unit-test and build the React frontend.
+  # -------------------------------------------------------------------------
+  frontend:
+    name: Frontend lint, tests & build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Frontend tests with coverage
+        working-directory: frontend
+        run: npm run test:coverage
+
+      - name: Production build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Upload frontend coverage
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  # -------------------------------------------------------------------------
+  # 3. SonarCloud static analysis + quality gate (blocks the pipeline on failure).
+  # -------------------------------------------------------------------------
+  sonarcloud:
+    name: SonarCloud scan & quality gate
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout full history for blame
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Download backend coverage
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: backend-coverage
+          path: backend/coverage
+
+      - name: Download frontend coverage
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+
+      - name: SonarCloud scan
+        uses: SonarSource/sonarqube-scan-action@v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+        with:
+          projectBaseDir: .
+
+      - name: SonarCloud quality gate
+        uses: SonarSource/sonarqube-quality-gate-action@v1.2.1
+        timeout-minutes: 10
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+
+  # -------------------------------------------------------------------------
+  # 4. Trivy IaC misconfiguration scan and secret scan.
+  # -------------------------------------------------------------------------
+  trivy-config:
+    name: Trivy IaC & secret scan
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Install Trivy
+        run: |
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo install -m 0755 /tmp/trivy /usr/local/bin/trivy
+          trivy --version
+
+      - name: Scan Terraform
+        run: trivy config --exit-code 1 --severity CRITICAL,HIGH --ignorefile .trivyignore.yaml --no-progress terraform
+
+      - name: Scan Kubernetes manifests
+        run: trivy config --exit-code 1 --severity CRITICAL,HIGH --ignorefile .trivyignore.yaml --no-progress k8s
+
+      - name: Scan monitoring manifests
+        run: trivy config --exit-code 1 --severity CRITICAL,HIGH --ignorefile .trivyignore.yaml --no-progress monitoring
+
+      - name: Scan repository for secrets
+        run: trivy fs --scanners secret --exit-code 1 --no-progress --skip-dirs .git --skip-dirs '**/node_modules' .
+
+  # -------------------------------------------------------------------------
+  # 5. Build images, scan them with Trivy, then push immutable SHA tags on main.
+  # -------------------------------------------------------------------------
+  docker:
+    name: Build, scan & push (${{ matrix.service }})
+    needs: [backend, frontend, sonarcloud, trivy-config]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend
+            context: ./backend
+          - service: frontend
+            context: ./frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Log in to Docker Hub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build image for scanning
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          load: true
+          push: false
+          tags: taskflow-${{ matrix.service }}:scan
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Install Trivy
+        run: |
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo install -m 0755 /tmp/trivy /usr/local/bin/trivy
+          trivy --version
+
+      - name: Trivy image scan (fail on fixable CRITICAL or HIGH)
+        run: >-
+          trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed
+          --no-progress "taskflow-${{ matrix.service }}:scan"
+
+      - name: Tag and push image to Docker Hub (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          set -euo pipefail
+          IMAGE="docker.io/${DOCKERHUB_USERNAME}/taskflow-${SERVICE}:${GITHUB_SHA}"
+          docker tag "taskflow-${SERVICE}:scan" "${IMAGE}"
+          docker push "${IMAGE}"
+          echo "Pushed ${IMAGE}"
+
+  # -------------------------------------------------------------------------
+  # 6. Deploy to the EC2 minikube cluster over SSH (main pushes only).
+  # -------------------------------------------------------------------------
+  deploy:
+    name: Deploy to EC2 minikube
+    needs: [docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    steps:
+      - name: Configure SSH key and pinned host key
+        env:
+          EC2_SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          EC2_HOST_KEY: ${{ secrets.EC2_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$EC2_SSH_PRIVATE_KEY" > "$HOME/.ssh/ec2_key"
+          chmod 600 "$HOME/.ssh/ec2_key"
+          printf '%s\n' "$EC2_HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 644 "$HOME/.ssh/known_hosts"
+
+      - name: Roll out new images and wait for health
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          BACKEND_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/taskflow-backend:${{ github.sha }}
+          FRONTEND_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/taskflow-frontend:${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/ec2_key" \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=20 \
+            "${EC2_USER}@${EC2_HOST}" "bash -s" -- "$BACKEND_IMAGE" "$FRONTEND_IMAGE" <<'REMOTE'
+          set -euo pipefail
+          BACKEND_IMAGE="$1"
+          FRONTEND_IMAGE="$2"
+          export KUBECONFIG=/home/ubuntu/.kube/config
+          kubectl -n taskflow set image deployment/backend backend="$BACKEND_IMAGE"
+          kubectl -n taskflow set image deployment/frontend frontend="$FRONTEND_IMAGE"
+          kubectl -n taskflow rollout status deployment/backend --timeout=300s
+          kubectl -n taskflow rollout status deployment/frontend --timeout=300s
+          curl -fsS --retry 10 --retry-delay 3 --retry-connrefused http://127.0.0.1:30080/api/health
+          echo
+          kubectl -n taskflow get pods -o wide
+          REMOTE
+
+      - name: Smoke test from the runner
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 10 --retry-delay 3 "http://${EC2_HOST}:30080/api/health"
+
+  # -------------------------------------------------------------------------
+  # 7. Selenium E2E in headless Chrome against the freshly deployed EC2 app.
+  # -------------------------------------------------------------------------
+  selenium:
+    name: Selenium E2E (headless Chrome)
+    needs: [deploy]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    services:
+      selenium:
+        image: selenium/standalone-chrome:159.0-chromedriver-159.0-grid-4.55.0-20261212
+        ports:
+          - 4444:4444
+        options: --shm-size=2g
+    env:
+      APP_BASE_URL: http://${{ secrets.EC2_HOST }}:30080
+      SELENIUM_REMOTE_URL: http://localhost:4444
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: selenium-tests/requirements.txt
+
+      - name: Install Selenium test dependencies
+        working-directory: selenium-tests
+        run: pip install -r requirements.txt
+
+      - name: Run Selenium suite against EC2
+        working-directory: selenium-tests
+        run: pytest -v
+
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: selenium-failure-screenshots
+          path: selenium-tests/screenshots
+          if-no-files-found: ignore
+          retention-days: 7
