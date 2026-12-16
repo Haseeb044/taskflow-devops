@@ -1,0 +1,8 @@
+---
+- name: Restart docker
+  ansible.builtin.service:
+    name: docker
+    state: restarted
+
+- name: Reset SSH connection for docker group
+  ansible.builtin.meta: reset_connection

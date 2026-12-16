@@ -1,0 +1,55 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - git
+      - jq
+      - make
+      - python3-pip
+      - fail2ban
+      - rsync
+    state: present
+
+- name: Install pinned Kubernetes Python client for Ansible modules
+  ansible.builtin.pip:
+    name: "kubernetes=={{ kubernetes_python_version }}"
+    executable: pip3
+    state: present
+
+- name: Harden SSH daemon (key-only, no root login)
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/99-taskflow-hardening.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible for TaskFlow
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      MaxAuthTries 4
+  notify: Restart ssh
+
+- name: Configure fail2ban for SSH
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/sshd.local
+    mode: "0644"
+    content: |
+      [sshd]
+      enabled = true
+      backend = systemd
+      maxretry = 5
+      bantime = 1h
+  notify: Restart fail2ban
+
+- name: Ensure fail2ban is enabled and running
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true

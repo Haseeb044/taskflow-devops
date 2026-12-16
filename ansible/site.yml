@@ -1,0 +1,41 @@
+---
+- name: Configure TaskFlow EC2 host and deploy the application
+  hosts: taskflow
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Base system configuration
+      ansible.builtin.import_role:
+        name: common
+
+    - name: Docker Engine
+      ansible.builtin.import_role:
+        name: docker
+
+    - name: Apply handler changes (SSH, Docker, group membership) before cluster tasks
+      ansible.builtin.meta: flush_handlers
+
+    - name: Install kubectl
+      ansible.builtin.import_role:
+        name: kubectl
+
+    - name: Install and start minikube
+      ansible.builtin.import_role:
+        name: minikube
+
+    - name: Install Helm
+      ansible.builtin.import_role:
+        name: helm
+
+    - name: Deploy TaskFlow to minikube
+      ansible.builtin.import_role:
+        name: app
+      become: false
+      tags: [app]
+
+    - name: Deploy monitoring stack
+      ansible.builtin.import_role:
+        name: monitoring
+      become: false
+      tags: [monitoring]

@@ -1,0 +1,35 @@
+---
+# Non-secret Ansible variables. Secrets live in group_vars/all/vault.yml (Ansible Vault).
+project_name: taskflow
+taskflow_dir: /home/ubuntu/taskflow
+kubeconfig_path: /home/ubuntu/.kube/config
+app_namespace: taskflow
+monitoring_namespace: monitoring
+
+postgres_user: taskflow
+postgres_db: taskflow
+
+demo_user_email: demo@taskflow.local
+demo_user_name: "TaskFlow Demo"
+grafana_admin_user: admin
+
+# Local minikube sizing on the 8 GiB EC2 instance.
+minikube_profile: minikube
+minikube_cpus: 2
+minikube_memory: 5g
+minikube_disk: 20g
+# Docker-driver clusters only expose NodePorts inside the node container. Publish
+# the three NodePorts on the EC2 host so the security group rules work as-is.
+minikube_port_flags: "--ports=30080:30080 --ports=30030:30030 --ports=30090:30090"
+
+# Pinned tools and checksums (linux-amd64).
+kubectl_version: v1.37.4
+kubectl_sha256: dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
+minikube_version: v1.39.0
+minikube_sha256: b738496da01be06bbaf80c688f57ce25acd3849fbb518155f3a88e03ef555aa4
+helm_version: v3.22.2
+helm_sha256: ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+kubernetes_python_version: "37.0.3"
+
+# Monitoring chart version (prometheus-community/kube-prometheus-stack).
+kube_prometheus_stack_version: "96.3.0"

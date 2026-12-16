@@ -1,0 +1,154 @@
+---
+- name: Ensure TaskFlow deployment directory exists
+  ansible.builtin.file:
+    path: "{{ taskflow_dir }}"
+    state: directory
+    owner: ubuntu
+    group: ubuntu
+    mode: "0755"
+
+- name: Synchronise application sources and manifests to EC2
+  ansible.posix.synchronize:
+    src: "{{ playbook_dir }}/../{{ item }}/"
+    dest: "{{ taskflow_dir }}/{{ item }}/"
+    delete: true
+    compress: true
+    rsync_opts:
+      - "--exclude=node_modules"
+      - "--exclude=coverage"
+      - "--exclude=.venv"
+      - "--exclude=__pycache__"
+      - "--exclude=.pytest_cache"
+  loop:
+    - backend
+    - frontend
+    - db
+    - k8s
+    - monitoring
+
+- name: Check whether bootstrap images already exist inside minikube
+  ansible.builtin.shell:
+    cmd: "minikube --profile {{ minikube_profile }} image ls | grep -q 'taskflow-{{ item }}:bootstrap'"
+  loop:
+    - backend
+    - frontend
+  register: bootstrap_image_check
+  changed_when: false
+  failed_when: false
+
+- name: Build backend bootstrap image with host Docker
+  ansible.builtin.command:
+    cmd: docker build -t taskflow-backend:bootstrap ./backend
+    chdir: "{{ taskflow_dir }}"
+  when: bootstrap_image_check.results[0].rc != 0
+  changed_when: true
+
+- name: Build frontend bootstrap image with host Docker
+  ansible.builtin.command:
+    cmd: docker build -t taskflow-frontend:bootstrap ./frontend
+    chdir: "{{ taskflow_dir }}"
+  when: bootstrap_image_check.results[1].rc != 0
+  changed_when: true
+
+- name: Load backend bootstrap image into minikube
+  ansible.builtin.command:
+    cmd: "minikube --profile {{ minikube_profile }} image load taskflow-backend:bootstrap"
+  when: bootstrap_image_check.results[0].rc != 0
+  changed_when: true
+
+- name: Load frontend bootstrap image into minikube
+  ansible.builtin.command:
+    cmd: "minikube --profile {{ minikube_profile }} image load taskflow-frontend:bootstrap"
+  when: bootstrap_image_check.results[1].rc != 0
+  changed_when: true
+
+- name: Ensure TaskFlow namespace exists
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig_path }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ app_namespace }}"
+        labels:
+          app.kubernetes.io/part-of: taskflow
+          pod-security.kubernetes.io/enforce: baseline
+          pod-security.kubernetes.io/audit: restricted
+          pod-security.kubernetes.io/warn: restricted
+
+- name: Create or update TaskFlow application secret
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig_path }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: taskflow-secrets
+        namespace: "{{ app_namespace }}"
+        labels:
+          app.kubernetes.io/part-of: taskflow
+      type: Opaque
+      data:
+        POSTGRES_USER: "{{ postgres_user | b64encode }}"
+        POSTGRES_PASSWORD: "{{ vault_postgres_password | b64encode }}"
+        POSTGRES_DB: "{{ postgres_db | b64encode }}"
+        DATABASE_URL: "{{ ('postgres://' ~ postgres_user ~ ':' ~ vault_postgres_password ~ '@postgres:5432/' ~ postgres_db) | b64encode }}"
+        JWT_SECRET: "{{ vault_jwt_secret | b64encode }}"
+  no_log: true
+
+- name: Apply TaskFlow Kubernetes manifests
+  ansible.builtin.command:
+    cmd: kubectl apply -k k8s/overlays/minikube
+    chdir: "{{ taskflow_dir }}"
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  register: taskflow_apply
+  changed_when: "'configured' in taskflow_apply.stdout or 'created' in taskflow_apply.stdout"
+
+- name: Roll workloads so ConfigMap changes take effect
+  ansible.builtin.command:
+    cmd: "kubectl -n {{ app_namespace }} rollout restart deployment/postgres deployment/backend deployment/frontend"
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  when: taskflow_apply.changed
+  changed_when: true
+
+- name: Wait for application deployments to roll out
+  ansible.builtin.command:
+    cmd: "kubectl -n {{ app_namespace }} rollout status deployment/{{ item }} --timeout=360s"
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  loop:
+    - postgres
+    - backend
+    - frontend
+  changed_when: false
+
+- name: Re-apply database schema (idempotent)
+  ansible.builtin.shell:
+    cmd: >-
+      kubectl -n {{ app_namespace }} exec -i deployment/postgres --
+      sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+      < {{ taskflow_dir }}/db/init/001_schema.sql
+    chdir: "{{ taskflow_dir }}"
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  changed_when: false
+
+- name: Seed the demo TaskFlow account (idempotent; 409 means it already exists)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:30080/api/register"
+    method: POST
+    body_format: json
+    body:
+      email: "{{ demo_user_email }}"
+      password: "{{ vault_demo_user_password }}"
+      name: "{{ demo_user_name }}"
+    status_code: [201, 409]
+    timeout: 30
+    return_content: false
+  register: demo_account
+  changed_when: demo_account.status == 201
+  no_log: true

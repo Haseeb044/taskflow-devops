@@ -1,0 +1,62 @@
+---
+- name: Ensure monitoring namespace exists
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig_path }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ monitoring_namespace }}"
+        labels:
+          app.kubernetes.io/part-of: taskflow
+          pod-security.kubernetes.io/enforce: baseline
+          pod-security.kubernetes.io/audit: restricted
+          pod-security.kubernetes.io/warn: restricted
+
+- name: Create or update Grafana admin secret
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig_path }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: grafana-admin
+        namespace: "{{ monitoring_namespace }}"
+        labels:
+          app.kubernetes.io/part-of: taskflow
+      type: Opaque
+      data:
+        admin-user: "{{ grafana_admin_user | b64encode }}"
+        admin-password: "{{ vault_grafana_admin_password | b64encode }}"
+  no_log: true
+
+- name: Add Prometheus community Helm repository
+  kubernetes.core.helm_repository:
+    name: prometheus-community
+    repo_url: https://prometheus-community.github.io/helm-charts
+
+- name: Install or upgrade kube-prometheus-stack
+  kubernetes.core.helm:
+    kubeconfig: "{{ kubeconfig_path }}"
+    name: kube-prometheus-stack
+    chart_ref: prometheus-community/kube-prometheus-stack
+    chart_version: "{{ kube_prometheus_stack_version }}"
+    release_namespace: "{{ monitoring_namespace }}"
+    create_namespace: false
+    values_files:
+      - "{{ taskflow_dir }}/monitoring/values.yaml"
+    update_repo_cache: true
+    wait: true
+    wait_timeout: "12m"
+    timeout: "12m"
+
+- name: Apply backend ServiceMonitor and Grafana dashboard ConfigMap
+  ansible.builtin.command:
+    cmd: kubectl apply -k monitoring
+    chdir: "{{ taskflow_dir }}"
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  register: monitoring_manifests
+  changed_when: "'configured' in monitoring_manifests.stdout or 'created' in monitoring_manifests.stdout"
