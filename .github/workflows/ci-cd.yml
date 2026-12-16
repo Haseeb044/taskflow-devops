@@ -162,6 +162,14 @@ jobs:
             echo "report-task.txt does not contain ceTaskUrl"
             exit 1
           fi
+          echo "Sonar token length: ${#TOKEN}"
+          echo "Sonar task endpoint host: $(printf '%s' "$TASK_URL" | sed -E 's#(https?://[^/]+).*#\1#')"
+          echo "Scanner metadata (no secrets):"
+          grep -vEi 'token|password|secret' .scannerwork/report-task.txt || true
+          DEBUG_CODE="$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -sS -K - -o /tmp/sonar_task_debug.json -w '%{http_code}' "$TASK_URL" || true)"
+          echo "Sonar ce/task HTTP status: ${DEBUG_CODE}"
+          head -c 300 /tmp/sonar_task_debug.json 2>/dev/null || true
+          echo
           sonar_get() {
             printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -fsS -K - "$1"
           }
