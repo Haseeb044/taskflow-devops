@@ -1,0 +1,8 @@
+node_modules
+coverage
+.env
+.env.*
+npm-debug.log*
+tests
+vitest.config.js
+*.md
