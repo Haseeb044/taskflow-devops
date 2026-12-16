@@ -1,0 +1,72 @@
+# Values for prometheus-community/kube-prometheus-stack (chart version pinned in Ansible).
+# Sizing is tuned for a single-node minikube on an 8 GiB EC2 instance.
+alertmanager:
+  enabled: false
+
+grafana:
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  service:
+    type: NodePort
+    port: 80
+    targetPort: 3000
+    nodePort: 30030
+  persistence:
+    enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 384Mi
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+  defaultDashboardsEnabled: true
+
+prometheus:
+  service:
+    type: NodePort
+    port: 9090
+    targetPort: 9090
+    nodePort: 30090
+  prometheusSpec:
+    retention: 7d
+    scrapeInterval: 15s
+    evaluationInterval: 30s
+    # Allow ServiceMonitors from any namespace/release (TaskFlow lives in "taskflow").
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 700m
+        memory: 900Mi
+
+# Control-plane components are not exposed on minikube's default ports; disabling
+# these scrape targets avoids permanently-down targets in Prometheus.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubelet:
+  enabled: true
+coreDns:
+  enabled: true
+kubeStateMetrics:
+  enabled: true
+nodeExporter:
+  enabled: true

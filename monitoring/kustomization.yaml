@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: monitoring
+
+resources:
+  - servicemonitor.yaml
+
+# The sidecar watches ConfigMaps labelled grafana_dashboard=1 in all namespaces.
+# The generated ConfigMap key is the dashboard filename (taskflow-overview.json).
+configMapGenerator:
+  - name: taskflow-dashboard
+    files:
+      - dashboards/taskflow-overview.json
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+labels:
+  - pairs:
+      grafana_dashboard: "1"
+      app.kubernetes.io/part-of: taskflow
+    includeSelectors: false

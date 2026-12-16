@@ -10,9 +10,12 @@
         name: "{{ monitoring_namespace }}"
         labels:
           app.kubernetes.io/part-of: taskflow
-          pod-security.kubernetes.io/enforce: baseline
-          pod-security.kubernetes.io/audit: restricted
-          pod-security.kubernetes.io/warn: restricted
+          # node-exporter is a host-level DaemonSet (hostNetwork/hostPID/hostPath)
+          # and kube-prometheus-stack CRDs need no PSA restriction. The TaskFlow
+          # application namespace keeps the stricter "baseline" profile.
+          pod-security.kubernetes.io/enforce: privileged
+          pod-security.kubernetes.io/audit: privileged
+          pod-security.kubernetes.io/warn: privileged
 
 - name: Create or update Grafana admin secret
   kubernetes.core.k8s:
@@ -50,7 +53,6 @@
     update_repo_cache: true
     wait: true
     wait_timeout: "12m"
-    timeout: "12m"
 
 - name: Apply backend ServiceMonitor and Grafana dashboard ConfigMap
   ansible.builtin.command:
