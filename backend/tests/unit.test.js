@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createAuth } from '../src/auth.js';
 import { loadConfig } from '../src/config.js';
+import { createPool } from '../src/db.js';
 
 const baseConfig = {
   NODE_ENV: 'test',
@@ -42,6 +43,22 @@ describe('loadConfig', () => {
       expect(err.message).toContain('JWT_SECRET');
       expect(err.message).not.toContain('too-short');
     }
+  });
+});
+
+describe('createPool', () => {
+  it('applies pool options and logs idle client errors instead of crashing', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const pool = createPool('postgres://user:pass@127.0.0.1:1/none', { max: 2 });
+    expect(pool.options.max).toBe(2);
+    expect(pool.options.idleTimeoutMillis).toBe(30000);
+    expect(pool.options.connectionTimeoutMillis).toBe(5000);
+
+    pool.emit('error', new Error('idle client failed'));
+    expect(errorSpy).toHaveBeenCalledWith('Unexpected PostgreSQL pool error:', 'idle client failed');
+
+    await pool.end();
+    errorSpy.mockRestore();
   });
 });
 

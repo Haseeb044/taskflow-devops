@@ -65,6 +65,8 @@ spec:
               readOnly: true
             - name: run
               mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
           readinessProbe:
             exec:
               command:
@@ -94,7 +96,7 @@ spec:
               memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -106,4 +108,6 @@ spec:
           configMap:
             name: postgres-init
         - name: run
+          emptyDir: {}
+        - name: tmp
           emptyDir: {}

@@ -1,0 +1,22 @@
+# Targeted, documented Trivy IaC exceptions. Everything else must be fixed.
+# Loaded explicitly in CI with: trivy config --ignorefile .trivyignore.yaml ...
+misconfigurations:
+  - id: AWS-0104
+    paths:
+      - "main.tf"
+      - "terraform/main.tf"
+    expiration: 2027-06-30
+    statement: >-
+      The EC2 host must reach Ubuntu mirrors, Docker Hub and Helm repositories on
+      TCP 80/443. Egress is limited to those ports plus DNS to the VPC resolver;
+      no all-protocol egress rule exists. The destination CIDR cannot be pinned
+      because these services use dynamic CDN addresses.
+  - id: AWS-0107
+    paths:
+      - "main.tf"
+      - "terraform/main.tf"
+    expiration: 2027-06-30
+    statement: >-
+      SSH is required from GitHub-hosted runners for CI deployment, and their IP
+      ranges are dynamic. Compensating controls: ed25519 key-only auth, no
+      password or root login, fail2ban, and a single-user Ubuntu account.

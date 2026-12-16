@@ -155,11 +155,43 @@ resource "aws_vpc_security_group_ingress_rule" "prometheus" {
   cidr_ipv4         = each.value
 }
 
-resource "aws_vpc_security_group_egress_rule" "all_ipv4" {
+# Restricted egress: HTTPS/HTTP are required for Ubuntu packages, Docker Hub,
+# GitHub and Helm chart downloads. DNS is limited to the VPC resolver. No
+# all-protocols egress rule is created.
+resource "aws_vpc_security_group_egress_rule" "https" {
   security_group_id = aws_security_group.taskflow.id
-  description       = "Outbound HTTPS/HTTP for apt, Docker Hub, Helm charts and GitHub"
-  ip_protocol       = "-1"
+  description       = "HTTPS egress for packages, Docker Hub, GitHub and Helm charts"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
   cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_egress_rule" "http" {
+  security_group_id = aws_security_group.taskflow.id
+  description       = "HTTP egress for Ubuntu package mirrors and CRL checks"
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_egress_rule" "dns_udp" {
+  security_group_id = aws_security_group.taskflow.id
+  description       = "DNS to the VPC resolver"
+  ip_protocol       = "udp"
+  from_port         = 53
+  to_port           = 53
+  cidr_ipv4         = var.vpc_cidr
+}
+
+resource "aws_vpc_security_group_egress_rule" "dns_tcp" {
+  security_group_id = aws_security_group.taskflow.id
+  description       = "DNS over TCP to the VPC resolver"
+  ip_protocol       = "tcp"
+  from_port         = 53
+  to_port           = 53
+  cidr_ipv4         = var.vpc_cidr
 }
 
 # ---------------------------------------------------------------------------

@@ -15,6 +15,10 @@ RUN npm run build
 # Unprivileged nginx image: runs as UID 101, listens on 8080, no root needed.
 FROM nginxinc/nginx-unprivileged:1.31-alpine3.24
 
+# Pull the latest Alpine security updates available for this release.
+USER root
+RUN apk upgrade --no-cache && rm -rf /var/cache/apk/*
+
 # Defaults target docker-compose. Kubernetes overrides NGINX_RESOLVER with the
 # cluster DNS Service IP (10.96.0.10 on the default minikube service CIDR).
 ENV NGINX_RESOLVER=127.0.0.11 \

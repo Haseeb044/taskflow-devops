@@ -94,6 +94,7 @@ selenium-tests/.pytest_cache/
 .cache/
 tmp/
 reports/
+.scannerwork/
 test-results/
 playwright-report/
 docs/screenshots/*.tmp

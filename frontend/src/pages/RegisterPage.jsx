@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { isValidEmail } from '../validation.js';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -16,7 +15,7 @@ export default function RegisterPage() {
     if (name.trim().length > 80) {
       return 'Name must be at most 80 characters.';
     }
-    if (!EMAIL_PATTERN.test(email.trim())) {
+    if (!isValidEmail(email)) {
       return 'Enter a valid email address.';
     }
     if (password.length < 8) {
