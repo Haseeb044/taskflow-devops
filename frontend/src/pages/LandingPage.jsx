@@ -34,7 +34,7 @@ export default function LandingPage() {
             Simple work, clearly done
           </span>
           <h1>
-            Organize your day.
+            Organize your day now!
             <br />
             <span className="gradient-text">Finish what matters.</span>
           </h1>
